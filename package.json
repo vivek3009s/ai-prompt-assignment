@@ -1,0 +1,8 @@
+{
+  "name": "ai-prompt-assignment",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test"
+  }
+}

@@ -1,20 +1,17 @@
-const STORAGE_KEY = "app-settings";
-
-const defaults = {
-  displayName: "",
-  email: "",
-  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-  theme: "system",
-  language: "en",
-  emailAlerts: true,
-  productUpdates: false,
-};
+import {
+  getDefaults,
+  loadSettings,
+  resetSettings,
+  saveSettings,
+} from "./settings.js";
 
 const form = document.getElementById("settings-form");
 const statusEl = document.getElementById("status");
+const emptyStateEl = document.getElementById("empty-state");
 const timezoneSelect = document.getElementById("timezone");
 
 function populateTimezones() {
+  const defaults = getDefaults();
   const zones =
     typeof Intl.supportedValuesOf === "function"
       ? Intl.supportedValuesOf("timeZone")
@@ -41,9 +38,9 @@ function readForm() {
   return {
     displayName: String(data.get("displayName") || "").trim(),
     email: String(data.get("email") || "").trim(),
-    timezone: String(data.get("timezone") || defaults.timezone),
-    theme: String(data.get("theme") || defaults.theme),
-    language: String(data.get("language") || defaults.language),
+    timezone: String(data.get("timezone") || getDefaults().timezone),
+    theme: String(data.get("theme") || getDefaults().theme),
+    language: String(data.get("language") || getDefaults().language),
     emailAlerts: data.get("emailAlerts") === "on",
     productUpdates: data.get("productUpdates") === "on",
   };
@@ -63,58 +60,56 @@ function writeForm(settings) {
   applyTheme(settings.theme);
 }
 
+function setFieldError(field, message) {
+  const input = form.elements[field];
+  const errorEl = form.querySelector(`[data-error-for="${field}"]`);
+
+  if (errorEl) {
+    errorEl.textContent = message || "";
+  }
+
+  if (input) {
+    const invalid = Boolean(message);
+    input.classList.toggle("invalid", invalid);
+    input.setAttribute("aria-invalid", String(invalid));
+  }
+}
+
 function clearErrors() {
-  for (const el of form.querySelectorAll(".error")) {
-    el.textContent = "";
-  }
+  setFieldError("displayName", "");
+  setFieldError("email", "");
 }
 
-function setError(field, message) {
-  const el = form.querySelector(`[data-error-for="${field}"]`);
-  if (el) el.textContent = message;
-}
-
-function validate(settings) {
+function showErrors(errors) {
   clearErrors();
-  let valid = true;
+  setFieldError("displayName", errors.displayName);
+  setFieldError("email", errors.email);
 
-  if (!settings.displayName) {
-    setError("displayName", "Enter a display name.");
-    valid = false;
-  }
+  const firstInvalid = errors.displayName
+    ? form.displayName
+    : errors.email
+      ? form.email
+      : null;
 
-  if (!settings.email) {
-    setError("email", "Enter an email address.");
-    valid = false;
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(settings.email)) {
-    setError("email", "Enter a valid email address.");
-    valid = false;
-  }
-
-  return valid;
-}
-
-function loadSettings() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { ...defaults };
-    return { ...defaults, ...JSON.parse(raw) };
-  } catch {
-    return { ...defaults };
-  }
-}
-
-function saveSettings(settings) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  firstInvalid?.focus();
 }
 
 function setStatus(message, kind) {
   statusEl.textContent = message;
-  statusEl.className = `status ${kind || ""}`;
+  statusEl.className = `status ${kind || ""}`.trim();
 }
 
-populateTimezones();
-writeForm(loadSettings());
+function setEmptyState(isEmpty) {
+  emptyStateEl.hidden = !isEmpty;
+}
+
+function init() {
+  populateTimezones();
+  const { settings, isEmpty } = loadSettings(window.localStorage);
+  writeForm(settings);
+  setEmptyState(isEmpty);
+  setStatus("", "");
+}
 
 form.addEventListener("change", (event) => {
   if (event.target.name === "theme") {
@@ -124,21 +119,26 @@ form.addEventListener("change", (event) => {
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  const settings = readForm();
+  const result = saveSettings(window.localStorage, readForm());
 
-  if (!validate(settings)) {
+  if (!result.valid) {
+    showErrors(result.errors);
     setStatus("Fix the highlighted fields, then try again.", "error");
     return;
   }
 
-  saveSettings(settings);
-  applyTheme(settings.theme);
-  setStatus("Settings saved.", "ok");
+  clearErrors();
+  writeForm(result.values);
+  setEmptyState(false);
+  setStatus("Settings saved.", "success");
 });
 
 document.getElementById("reset-button").addEventListener("click", () => {
-  localStorage.removeItem(STORAGE_KEY);
+  const settings = resetSettings(window.localStorage);
   clearErrors();
-  writeForm({ ...defaults });
-  setStatus("Settings reset.", "ok");
+  writeForm(settings);
+  setEmptyState(true);
+  setStatus("Settings reset to defaults.", "success");
 });
+
+init();
